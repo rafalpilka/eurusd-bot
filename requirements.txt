@@ -1,0 +1,6 @@
+twelvedata
+python-dotenv
+pandas
+numpy
+requests
+ta
