@@ -2,7 +2,7 @@ import os
 import time
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -28,6 +28,7 @@ RETEST_TOLERANCE = 0.0012
 MIN_RR = 1.8
 ATR_MULTIPLIER_SL = 0.4
 CHECK_INTERVAL_SECONDS = 900  # co 15 minut
+HEARTBEAT_HOURS = 6
 
 STATE_FILE = Path("bot_state.json")
 LOG_FILE = Path("signals_log.csv")
@@ -51,7 +52,7 @@ def load_state():
     if STATE_FILE.exists():
         with open(STATE_FILE, "r") as f:
             return json.load(f)
-    return {"active_levels": []}
+    return {"active_levels": [], "last_heartbeat": None}
 
 def save_state(state):
     with open(STATE_FILE, "w") as f:
@@ -93,6 +94,12 @@ def log_signal(signal):
     else:
         df_log.to_csv(LOG_FILE, index=False)
 
+def should_send_heartbeat(state):
+    if not state.get("last_heartbeat"):
+        return True
+    last = datetime.fromisoformat(state["last_heartbeat"])
+    return datetime.now(timezone.utc) - last > timedelta(hours=HEARTBEAT_HOURS)
+
 def analyze():
     logger.info("Analiza...")
     try:
@@ -109,6 +116,12 @@ def analyze():
     current_price = df_h4["close"].iloc[-1]
     last_candle = df_h4.iloc[-1]
     prev_candle = df_h4.iloc[-2]
+
+    # Heartbeat co 6 godzin
+    if should_send_heartbeat(state):
+        send_telegram(f"🟢 <b>Bot działa</b>\nOstatnia analiza: brak sygnału\nCena EURUSD: <code>{current_price:.5f}</code>\nTrend Daily: {trend.upper()}")
+        state["last_heartbeat"] = datetime.now(timezone.utc).isoformat()
+        save_state(state)
 
     highs, lows = find_swing_highs_lows(df_h4, SWING_LOOKBACK)
     recent_highs = [h for h in highs if h[0] > df_h4.index[-40]]
@@ -209,7 +222,7 @@ Poziom: {level:.5f} (Break + Retest)
     save_state(state)
 
 def main():
-    send_telegram("🤖 <b>EURUSD Swing Bot uruchomiony</b>\nStrategia: Break + Retest")
+    send_telegram("🤖 <b>EURUSD Swing Bot uruchomiony</b>\nStrategia: Break + Retest\nPotwierdzenie co 6 godzin")
     while True:
         try:
             analyze()
